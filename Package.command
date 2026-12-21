@@ -12,6 +12,9 @@ contents="$app/Contents"
 iconset="$tmp/AppIcon.iconset"
 mkdir -p "$contents"/{Helpers,MacOS,Resources} "$iconset"
 cp Assets/Info.plist "$contents/"
+if [[ -n "${STAY_ON_RELEASE_TAG:-}" ]]; then
+    plutil -insert StayOnReleaseTag -string "$STAY_ON_RELEASE_TAG" "$contents/Info.plist"
+fi
 cp Assets/Defaults.plist "$contents/Resources/"
 plutil -lint "$contents/Info.plist" "$contents/Resources/Defaults.plist"
 echo "Building the app icon..."

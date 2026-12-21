@@ -5,6 +5,7 @@
   <key>MonitorClaude</key><true/>
   <key>Enabled</key><true/>
   <key>BatteryReservePercent</key><integer>20</integer>
+  <key>UpdateCheckHours</key><integer>1</integer>
   <key>InactivityMinutes</key><integer>60</integer>
   <key>ThermalLimit</key><integer>2</integer>
   <key>CheckSeconds</key><integer>2</integer>

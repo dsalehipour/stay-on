@@ -91,6 +91,10 @@ final class Engine: ObservableObject {
     @Published var focus: String?
     @Published var advanced = false
     @Published var exporting = false
+    @Published var updates = UpdateState.idle { didSet { changed?() } }
+    @Published var confirmUpdate = false { didSet { resize?() } }
+    var lastUpdateAttempt = Date.distantPast
+    var updateGate: Pipe?
     var changed: (() -> Void)?
     var dismiss: (() -> Void)?
     var resize: (() -> Void)?
@@ -118,12 +122,14 @@ final class Engine: ObservableObject {
         if CommandLine.arguments.contains("--restore-login") && SMAppService.mainApp.status != .enabled && SMAppService.mainApp.status != .requiresApproval { setLogin(true) }
         refreshLogin()
         launch()
+        checkIfDue()
         checkTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.check() }
         }
     }
 
     private func check() {
+        checkIfDue()
         if worker?.isRunning == true, ProcessInfo.processInfo.systemUptime - lastReply > Double(settings["WatchdogSeconds"] ?? 15) {
             receive(.waiting("worker timeout"))
             worker?.terminate()
@@ -170,6 +176,7 @@ final class Engine: ObservableObject {
     }
     func showSettings(_ show: Bool) {
         refreshLogin()
+        confirmUpdate = false
         page = show
         advanced = false
         focus = nil
@@ -180,7 +187,7 @@ final class Engine: ObservableObject {
         if !NSWorkspace.shared.open(Self.log) { NSWorkspace.shared.open(Self.support) }
     }
     func exportApp() {
-        guard !exporting else { return }
+        guard !exporting, updates != .installing else { return }
         exporting = true
         error = nil
         let bundle = Bundle.main.bundleURL
@@ -279,5 +286,6 @@ final class Engine: ObservableObject {
             process.terminate()
             process.waitUntilExit()
         }
+        try? updateGate?.fileHandleForWriting.close()
     }
 }

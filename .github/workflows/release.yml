@@ -9,6 +9,7 @@ on:
       - 'Assets/Defaults.plist'
       - 'Assets/AppIcon.png'
       - 'Package.command'
+      - 'Scripts/SignUpdate.swift'
       - '.github/workflows/release.yml'
   workflow_dispatch:
 
@@ -38,8 +39,30 @@ jobs:
           python3 Tests/test-reader.py
           python3 Tests/test-claude.py
 
+      - name: Test release selection and update verification
+        run: bash Tests/test-updates.sh
+
+      - name: Select a distinct tag even for another build of the same version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(plutil -extract CFBundleShortVersionString raw Assets/Info.plist)
+          tag="v$version"
+          if gh release view "$tag" --json tagName >/dev/null 2>&1; then
+            tag="$tag-r$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+          fi
+          echo "STAY_ON_RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+
       - name: Build and verify the universal app
-        run: ./Package.command "$RUNNER_TEMP/package"
+        run: |
+          ./Package.command "$RUNNER_TEMP/package"
+          version=$(plutil -extract CFBundleShortVersionString raw "$RUNNER_TEMP/package/Stay On.app/Contents/Info.plist")
+          mv "$RUNNER_TEMP/package/Stay On $version.zip" "$RUNNER_TEMP/Stay-On.zip"
+
+      - name: Sign the verified ZIP for in-app updates
+        env:
+          STAY_ON_UPDATE_SIGNING_KEY: ${{ secrets.STAY_ON_UPDATE_SIGNING_KEY }}
+        run: swift Scripts/SignUpdate.swift "$RUNNER_TEMP/Stay-On.zip"
 
       - name: Publish the verified ZIP as the latest release
         env:
@@ -49,21 +72,14 @@ jobs:
           # A rerun of an old build must not replace a newer download. Allow docs-only pushes.
           git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
             fetch --depth=1 --no-tags origin main
-          changed=$(git diff --name-only HEAD FETCH_HEAD -- Source Assets/{Info.plist,Defaults.plist,AppIcon.png} Package.command .github/workflows/release.yml)
+          changed=$(git diff --name-only HEAD FETCH_HEAD -- Source Assets/{Info.plist,Defaults.plist,AppIcon.png} Package.command Scripts/SignUpdate.swift .github/workflows/release.yml)
           if [[ -n "$changed" ]]; then
             echo "The build inputs on main have changed. Skipping this older build."
             exit 0
           fi
 
-          version=$(plutil -extract CFBundleShortVersionString raw "$RUNNER_TEMP/package/Stay On.app/Contents/Info.plist")
+          version=$(plutil -extract CFBundleShortVersionString raw Assets/Info.plist)
           asset="$RUNNER_TEMP/Stay-On.zip"
-          mv "$RUNNER_TEMP/package/Stay On $version.zip" "$asset"
-
-          # Keep old releases intact even when the app version didn't change.
-          tag="v$version"
-          if gh release view "$tag" --json tagName >/dev/null 2>&1; then
-            tag="$tag-r$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
-          fi
-          gh release create "$tag" "$asset" --target "$GITHUB_SHA" --latest \
+          gh release create "$STAY_ON_RELEASE_TAG" "$asset" "$asset.sig" --target "$GITHUB_SHA" --latest \
             --title "Stay On $version" \
             --notes "Universal Mac app for Apple silicon and Intel. Requires macOS 14 or later. Ad hoc signed, without Apple notarization. Built from $GITHUB_SHA."

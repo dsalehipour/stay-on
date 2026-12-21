@@ -3,8 +3,11 @@ import AppKit
 
 extension Engine {
     var controls: [String] {
-        if !page { return ["settings","enabled","MonitorCodex","MonitorClaude","log","quit"] }
-        var ids = ["back","login","reserveDown","reserveUp","heat","more"]
+        if confirmUpdate { return ["later","install"] }
+        if !page {
+            return ["settings","enabled","MonitorCodex","MonitorClaude"] + (updates.busy ? [] : ["update"]) + ["log","quit"]
+        }
+        var ids = ["back","login","schedule","reserveDown","reserveUp","heat","more"]
         if advanced { for k in ["inactive","check","guard"] { ids += [k+"Down",k+"Up"] } }
         return ids + ["export"]
     }
@@ -20,6 +23,14 @@ extension Engine {
         case "settings": showSettings(true)
         case "back": showSettings(false)
         case "login": setLogin(!login)
+        case "schedule": changeUpdateInterval()
+        case "update":
+            if updates.available {
+                confirmUpdate = true
+                focus = "later"
+            } else { checkUpdates() }
+        case "later": confirmUpdate = false; focus = "update"
+        case "install": installUpdate()
         case "heat": set("ThermalLimit",settings["ThermalLimit"] == 1 ? 2 : 1)
         case "log": openLog()
         case "export": exportApp()
@@ -67,7 +78,9 @@ struct Panel: View {
     let tint = Color(red: 0.02, green: 0.57, blue: 0.49)
     var body: some View {
         VStack(alignment: .leading,spacing: 0) {
-            if engine.page { settings } else { overview }
+            if engine.confirmUpdate, case let .available(release) = engine.updates {
+                updateConfirmation(release)
+            } else if engine.page { settings } else { overview }
             if let error = engine.error {
                 Text(error).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true).padding(.horizontal,12).padding(.vertical,8)
             }
@@ -197,6 +210,7 @@ struct Panel: View {
             info("thermometer.medium","Temperature",reading.thermalText)
             info("moon","Battery reserve","\(engine.settings["BatteryReservePercent"] ?? 20)%")
             Divider().padding(.horizontal,9).padding(.vertical,7)
+            updateRow
             HStack(spacing:0) {
                 control("log","Open activity log") {
                     HStack(spacing:7) { glyph("clock.arrow.circlepath",size:14);Text("Activity Log") }
@@ -209,6 +223,60 @@ struct Panel: View {
                 }
             }
         }
+    }
+    var updateRow: some View {
+        let state = engine.updates
+        return VStack(alignment: .leading, spacing: 0) {
+            control("update", state.action) {
+                HStack(spacing:9) {
+                    if state.busy {
+                        ProgressView().controlSize(.small).frame(width:22)
+                    } else {
+                        glyph(state.available ? "arrow.down.circle.fill" : "arrow.triangle.2.circlepath",size:16)
+                    }
+                    Text(state.action).fontWeight(state.available ? .semibold : .regular)
+                    Spacer(minLength:4)
+                    if state.available {
+                        glyph("chevron.right",size:12)
+                    } else if state == .current {
+                        Image(systemName:"checkmark.circle.fill").foregroundStyle(tint)
+                        Text("Up to date").foregroundStyle(.secondary)
+                    } else if !state.busy {
+                        Text("v"+engine.version).foregroundStyle(.secondary)
+                    }
+                }.padding(.horizontal,9).frame(minHeight:38)
+            }
+            .disabled(state.busy)
+            .background(state.available ? tint.opacity(0.14) : Color.clear,in:RoundedRectangle(cornerRadius:9))
+            .help("Stay On " + String(Engine.installedTag.dropFirst()) + " · GitHub updates  ⌘U")
+            if case let .failed(reason) = state {
+                Text(reason).fixedSize(horizontal:false,vertical:true)
+                    .foregroundStyle(.secondary).padding(.horizontal,10).padding(.bottom,6)
+            }
+        }
+    }
+    func updateConfirmation(_ release: AppRelease) -> some View {
+        VStack(alignment:.leading, spacing:14) {
+            HStack(spacing:10) {
+                Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:48,height:48)
+                VStack(alignment:.leading, spacing:3) {
+                    Text("Update Stay On?").font(.system(size:18,weight:.semibold))
+                    Text(String(Engine.installedTag.dropFirst()) + " → " + release.label).foregroundStyle(.secondary)
+                }
+            }
+            Text("Keep the lid open. Stay On will briefly pause while it restarts. Your settings will stay the same.")
+                .fixedSize(horizontal:false,vertical:true).lineSpacing(2)
+            HStack(spacing:10) {
+                control("later","Later") {
+                    Text("Later").frame(maxWidth:.infinity,minHeight:38)
+                }.background(Color.primary.opacity(0.06),in:RoundedRectangle(cornerRadius:9))
+                control("install","Update and restart") {
+                    Text("Update & Restart").fontWeight(.semibold).foregroundStyle(.white)
+                        .frame(width:176,height:38)
+                }.background(Color(red:0.0,green:0.43,blue:0.37),in:RoundedRectangle(cornerRadius:9))
+                .disabled(engine.exporting)
+            }
+        }.padding(9)
     }
     func step(_ id:String,_ label:String,_ unit:String) -> some View {
         let option = engine.choice(id)!
@@ -233,12 +301,21 @@ struct Panel: View {
                         .padding(.horizontal,5).frame(height:36)
                 }
                 Spacer()
-                Text("v"+engine.version).foregroundStyle(.secondary).padding(.trailing,10)
+                Text(Engine.installedTag).foregroundStyle(.secondary).padding(.trailing,10)
             }.padding(.bottom,6)
             Divider().padding(.horizontal,9)
             control("login","Open at login") {
                 HStack { Text("Open at login"); Spacer();toggle(engine.login) }.padding(.horizontal,9).frame(height:42)
             }.accessibilityValue(engine.login ? "On" : "Off")
+            control("schedule","Check for updates") {
+                HStack {
+                    Text("Check for updates")
+                    Spacer()
+                    Text(engine.updateInterval).foregroundStyle(.secondary)
+                    Image(systemName:"arrow.left.arrow.right").foregroundStyle(.secondary)
+                }.padding(.horizontal,9).frame(height:39)
+            }.accessibilityValue(engine.updateInterval)
+                .help("Switch between hourly, daily, weekly and manual GitHub checks.")
             step("reserve","Battery reserve","%")
             control("heat","Temperature limit") {
                 HStack {
@@ -273,7 +350,7 @@ struct Panel: View {
                     Spacer()
                     glyph("arrow.up.right",size:12).foregroundStyle(.secondary)
                 }.padding(.horizontal,9).frame(height:36)
-            }.disabled(engine.exporting).help("Show a portable copy in Finder. Settings and logs stay on this Mac.")
+            }.disabled(engine.exporting || engine.updates == .installing).help("Show a portable copy in Finder. Settings and logs stay on this Mac.")
         }
     }
 }

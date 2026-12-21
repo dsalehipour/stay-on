@@ -26,7 +26,7 @@ The backpack scenes illustrate both tasks running. **Keep an awake Mac on a stab
 1. Unzip the downloaded file. Drag **Stay On.app** to Applications and double-click it. No scripts or build tools are required to run the app.
 2. Move the pointer to the top edge if your menu bar hides automatically. Click the laptop. You can also reopen the app from Applications if the icon is hidden.
 3. To start automatically on another Mac, choose the gear and turn on **Open at login**.
-4. Choose **Settings → Export App as ZIP** for a fresh copy in Finder. Only the app, its helper, the icon and factory defaults travel in the archive. Your personal settings, exports and logs stay on this Mac.
+4. Choose **Settings → Export App as ZIP** for a fresh copy in Finder. Your personal settings, exports, logs and GitHub credentials stay on this Mac.
 
 The build targets macOS 14 and newer, with Apple silicon and Intel binaries. Only the Apple silicon Mac on macOS 26.6.2 was tested. The app uses local ad hoc signing and has no Apple notarization. A transferred copy may be blocked by Gatekeeper. Verify the source before opening a transferred app. [Apple’s guidance](https://support.apple.com/en-us/102445)
 
@@ -49,13 +49,23 @@ The Claude switch covers local Claude Code sessions, including scheduled Code ru
 
 The gear opens settings. **Activity Log** opens a local event log with UTC timestamps. **Quit** stops monitoring and releases the hold. To stop using the app across logins, turn off **Open at login**, then quit.
 
+### Update from the menu bar
+
+From version 1.3.0, Stay On checks GitHub when it starts and every hour while running. A dot appears on the laptop icon when a new build is available. Click the laptop and choose **Update to …** to see the version change. Keep the lid open and choose **Update & Restart**. Monitoring pauses briefly. Wait for the sparkle to return before closing the lid during a task. **Later** leaves the app running.
+
+Choose **Check for Updates** in the menu, or press **⌘U** with the menu open, to check now. In **Settings**, click **Check for updates** to cycle through **Hourly**, **Daily**, **Weekly** and **Manually**. Manual mode disables background checks. On versions before 1.3.0, download the latest ZIP once and replace the old copy while it’s closed.
+
+Private release checks use [GitHub CLI](https://cli.github.com/) signed in to a GitHub account with access to this repository. On another Mac, install the CLI and run `gh auth login` for github.com. Keep the app named **Stay On.app** in a writable Applications folder. Task monitoring works independently of GitHub access.
+
+Stay On checks the ZIP’s SHA-256 digest and Ed25519 signature before extraction, then verifies its macOS code signature, bundle identity and release tag. The previous app is saved as a ZIP in `~/Library/Application Support/Stay On/Previous Versions`. To restore it, quit Stay On, unzip that copy and replace the app in Applications. Updates leave your preferences and activity log in place.
+
 Keyboard controls in the panel include Tab, Shift-Tab and arrow keys to move focus, Space or Return to activate, Command-comma for settings, Escape to go back or close, and Command-Q to quit.
 
 ## How it works
 
 For Codex, the app checks recent in-progress tasks in the local Codex databases, opened read-only. It checks that a live Codex process has the matching session file open.
 
-For Claude, the app checks the per-process JSON records in `~/.claude/sessions`. Only a busy session with a matching live Claude worker can qualify. A long-running session can stay eligible through recent file modification times in `~/.claude/projects`. The app never opens conversation transcripts to read their contents, sends no network requests and does not install hooks. Its log contains state changes, task counts, battery and thermal information.
+For Claude, the app checks the per-process JSON records in `~/.claude/sessions`. Only a busy session with a matching live Claude worker can qualify. A long-running session can stay eligible through recent file modification times in `~/.claude/projects`. The app never opens conversation transcripts to read their contents or installs hooks. Task detection stays local. Update checks request release metadata from GitHub, and confirming an update downloads the ZIP and its signature. No task records, settings or activity logs are sent. The local log contains state changes, task counts, battery and thermal information.
 
 The two checks are independent. A task in one app can keep the Mac awake even if the other app is unavailable. The app relies on local session formats and macOS power controls that may change in future releases.
 
@@ -66,6 +76,7 @@ Settings are stored at `~/Library/Application Support/Stay On/settings.plist` an
 | Setting | Default | Effect |
 | --- | --- | --- |
 | Battery reserve | 20% | Release the hold at or below this charge on battery. |
+| Check for updates | Hourly | Check for new GitHub releases at startup and at the chosen interval. Use Manually to turn off automatic checks. |
 | Temperature limit | Serious | Release the hold when macOS reports this thermal state or higher. Select Warm for an earlier cutoff. |
 | Task inactivity | 60 min | A task with no updates for this long no longer qualifies, including a long silent command. |
 | Check interval | 2 sec | Time between checks for active tasks. |
@@ -85,7 +96,13 @@ Run `bash Tests/test-popover.sh` from a logged-in Mac desktop with Swift 6. It o
 
 When app code, bundled assets, packaging or the release workflow changes on `main`, [GitHub Actions](https://github.com/dsalehipour/stay-on/actions/workflows/release.yml) runs the tests and builds a universal Mac app. It publishes the verified app as `Stay-On.zip` in [GitHub Releases](https://github.com/dsalehipour/stay-on/releases). The download above follows the latest successful release. README and screenshot edits alone leave it unchanged.
 
-Set the version and build number in `Assets/Info.plist` when shipping a new version. Updates with the same version get a distinct release tag. No manual ZIP upload or README edit is needed.
+Set the version and build number in `Assets/Info.plist` when shipping a new version. Updates with the same version get a distinct release tag. The workflow embeds this tag in the app so the updater can distinguish repeat builds. No manual ZIP upload or README edit is needed.
+
+The signing step uses the repository’s `STAY_ON_UPDATE_SIGNING_KEY` Actions secret and publishes `Stay-On.zip.sig` alongside the ZIP. The public key lives in `Assets/Info.plist`. Existing installations trust this key, so changing it requires a coordinated transition. Run `bash Tests/test-updates.sh` to check scheduling, release ordering, signature and identity validation, and rollback on launch failure.
+
+## Changes in 1.3.0
+
+Check for private GitHub releases automatically, review an update in the menu bar and restart into the verified build. Stay On keeps a copy of the prior app for recovery.
 
 ## Changes in 1.2.1
 
