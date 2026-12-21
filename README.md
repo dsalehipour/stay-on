@@ -1,4 +1,4 @@
-<img align="right" src="Assets/AppIcon.png" width="88" alt="Stay On app icon">
+<img align="right" src="Assets/AppIcon.png" width="64" alt="Stay On app icon">
 
 # Stay On
 
@@ -20,6 +20,21 @@ The backpack scenes illustrate both tasks running. **Keep an awake Mac on a stab
   <a href="Assets/Screenshots/05-Menu-bar.webp"><img width="49%" src="Assets/Screenshots/05-Menu-bar.webp" alt="Menu bar controls with separate Codex and Claude switches, task counts, and power status"></a>
   <a href="Assets/Screenshots/06-Settings.webp"><img width="49%" src="Assets/Screenshots/06-Settings.webp" alt="Stay On settings for battery reserve, temperature limits, task inactivity, and login"></a>
 </p>
+
+## Stay On vs. `caffeinate`
+
+Both can prevent idle sleep. Stay On also requests a temporary lid override so your tasks can keep running **with the lid closed on battery**. [Apple treats lid closure separately from idle sleep](https://developer.apple.com/documentation/iokit/kiopmassertiontypepreventuseridlesystemsleep), and [`caffeinate -s` requires AC power](https://github.com/apple-oss-distributions/PowerManagement/blob/main/caffeinate/caffeinate.8).
+
+| Feature | `caffeinate` | Stay On |
+| --- | --- | --- |
+| Prevent idle sleep | Yes | Yes |
+| Closed lid on battery | No | Yes, within limits |
+| Detect active Codex and Claude Code tasks | No | Yes |
+| Release the sleep hold | On timeout or process exit | When tasks end or a limit is reached |
+| Battery and heat limits | No custom limits | Adjustable in Settings |
+| Controls | Terminal | Menu bar |
+
+For a single Terminal build, `caffeinate -i make` keeps your Mac awake until the build finishes. If you use `caffeinate -w` to watch the Codex app, it waits for the app to quit. Stay On lets your Mac sleep after the last task finishes, even if Codex and Claude stay open.
 
 ## Install or share
 
