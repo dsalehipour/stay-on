@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 // Monochrome at menu-bar size. The sparkle, empty screen and pause bars distinguish states without color.
-func menuIcon(_ state: LidState) -> NSImage {
+func menuIcon(_ state: LidState, updateAvailable: Bool) -> NSImage {
     let image = NSImage(size: NSSize(width:23,height:18),flipped:false) { _ in
         NSColor.black.set()
         let border = NSBezierPath(roundedRect:NSRect(x:3,y:3.75,width:17,height:12.2),xRadius:2.2,yRadius:2.2)
@@ -27,6 +27,13 @@ func menuIcon(_ state: LidState) -> NSImage {
             NSBezierPath(ovalIn:NSRect(x:10.45,y:5.9,width:2.1,height:2.1)).fill()
         default: break
         }
+        if updateAvailable, let context = NSGraphicsContext.current?.cgContext {
+            context.saveGState()
+            context.setBlendMode(.clear)
+            context.fillEllipse(in: CGRect(x:15,y:10,width:9,height:9))
+            context.restoreGState()
+            NSBezierPath(ovalIn: CGRect(x:17,y:12,width:5,height:5)).fill()
+        }
         return true
     }
     image.isTemplate = true
@@ -37,6 +44,9 @@ func menuIcon(_ state: LidState) -> NSImage {
 @MainActor
 final class Application: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     static func main() {
+        if CommandLine.arguments.contains("--after-update") {
+            _ = try? FileHandle.standardInput.read(upToCount: 1)
+        }
         let app = NSApplication.shared
         let delegate = Application()
         app.delegate = delegate
@@ -51,6 +61,7 @@ final class Application: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var monitor: Any?
     private var fallback: NSPanel?
     private var lastState: LidState?
+    private var lastUpdateAvailable = false
     private var oldApp: NSRunningApplication?
     private var isShowing: Bool { popover.isShown || fallback?.isVisible == true }
 
@@ -89,12 +100,14 @@ final class Application: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
     private func update() {
         let reading = engine.reading
-        if lastState != reading.state {
-            item.button?.image = menuIcon(reading.state)
+        if lastState != reading.state || lastUpdateAvailable != engine.updates.available {
+            item.button?.image = menuIcon(reading.state, updateAvailable: engine.updates.available)
             lastState = reading.state
+            lastUpdateAvailable = engine.updates.available
         }
-        item.button?.toolTip = Engine.appName + " — " + reading.title
-        item.button?.setAccessibilityLabel(Engine.appName + ", " + reading.title)
+        let notice = engine.updates.available ? " · " + engine.updates.action : ""
+        item.button?.toolTip = Engine.appName + " — " + reading.title + notice
+        item.button?.setAccessibilityLabel(Engine.appName + ", " + reading.title + notice)
         if isShowing { resize() }
     }
     private func resize() {
@@ -153,12 +166,16 @@ final class Application: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
     func popoverDidClose(_ notification: Notification) {
         anchor.orderOut(nil)
+        engine.confirmUpdate = false
         engine.focus = nil
     }
     private func key(_ e:NSEvent) -> Bool {
         if e.modifierFlags.contains(.command) {
             switch e.charactersIgnoringModifiers {
             case ",": engine.showSettings(true)
+            case "u":
+                engine.showSettings(false)
+                engine.perform("update")
             case "q": engine.perform("quit")
             case "w": hide()
             default: return false
@@ -166,7 +183,8 @@ final class Application: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             return true
         }
         switch e.keyCode {
-        case 53: if engine.page { engine.showSettings(false) } else { hide() }
+        case 53:
+            if engine.confirmUpdate || engine.page { engine.showSettings(false) } else { hide() }
         case 48: engine.move(e.modifierFlags.contains(.shift) ? -1 : 1)
         case 123,126: engine.move(-1)
         case 124,125: engine.move(1)
