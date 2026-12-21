@@ -2,7 +2,7 @@
 
 # Stay On
 
-[Download Stay On 1.2.0 for Mac](https://github.com/dsalehipour/stay-on/raw/refs/heads/main/Downloads/Stay-On-1.2.0.zip) · macOS 14 or later · Apple silicon and Intel
+[Download Stay On 1.2.1 for Mac](Downloads/Stay-On-1.2.1.zip?raw=true) · macOS 14 or later · Apple silicon and Intel
 
 Stay On keeps your Mac awake while **Codex**, **Claude Code**, or both run local tasks. Wait for the laptop icon in the menu bar to sparkle before closing the lid.
 
@@ -78,3 +78,9 @@ Clone this repository or unzip the source. Double-click **Package.command**, or 
 The build defaults to ad hoc signing. A developer can set `SIGNING_IDENTITY` for their own certificate. The build does not submit anything to Apple. The original generated icon and the exact prompt are in **Assets**.
 
 Run `python3 Tests/test-reader.py` to exercise task recognition with a temporary database. Run `bash Tests/test-policy.sh` to exercise the battery, dock, thermal and task rules. Run `python3 Tests/test-claude.py` to check Claude worker identity, stale and waiting sessions, app switches and mixed workloads. Run `bash Tests/test-storage.sh` to check new installations and upgrades. These tests use temporary files and do not change power settings.
+
+Run `bash Tests/test-popover.sh` from a logged-in Mac desktop with Swift 6. It opens a real AppKit popover in two places and checks its position as the content changes height. To check the original issue in Stay On, use an automatically hidden menu bar, click the laptop, and move down to the gear promptly. Once the bar retracts, open Settings, expand Advanced, and go back. The top edge should stay in place. Repeat using ⌘, and Escape.
+
+## Changes in 1.2.1
+
+The panel remembers the laptop icon’s location each time it opens. Settings, Advanced and status updates stay below that location even if the menu bar hides.

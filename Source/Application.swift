@@ -46,6 +46,7 @@ final class Application: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let engine = Engine()
     private var item: NSStatusItem!
     private let popover = NSPopover()
+    private let anchor = PopoverAnchor()
     private var host: NSHostingController<Panel>!
     private var monitor: Any?
     private var fallback: NSPanel?
@@ -116,11 +117,12 @@ final class Application: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         NSApp.activate(ignoringOtherApps:true)
         let size = host.sizeThatFits(in:NSSize(width:380,height:900))
         if let w = button.window, let screen = w.screen, screen.frame.contains(CGPoint(x:w.frame.midX,y:w.frame.midY)), w.isVisible {
+            let buttonFrame = w.convertToScreen(button.convert(button.bounds, to: nil))
             fallback?.contentViewController = nil
             fallback = nil
             popover.contentViewController = host
             popover.contentSize = size
-            popover.show(relativeTo:button.bounds,of:button,preferredEdge:.minY)
+            anchor.present(popover, at: buttonFrame)
             host.view.window?.makeKey()
         } else {
             // A crowded menu bar can hide status items behind a camera housing.
@@ -149,7 +151,10 @@ final class Application: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             last.activate(options:[])
         }
     }
-    func popoverDidClose(_ notification: Notification) { engine.focus = nil }
+    func popoverDidClose(_ notification: Notification) {
+        anchor.orderOut(nil)
+        engine.focus = nil
+    }
     private func key(_ e:NSEvent) -> Bool {
         if e.modifierFlags.contains(.command) {
             switch e.charactersIgnoringModifiers {
