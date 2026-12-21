@@ -1,0 +1,43 @@
+import subprocess, pathlib, time, sqlite3, tempfile, os, shutil
+root = pathlib.Path(__file__).resolve().parents[1]
+with tempfile.TemporaryDirectory(dir=root) as tmp:
+    base = pathlib.Path(tmp)
+    shutil.copy2(root/'Assets/Defaults.plist',base/'settings.plist')
+    subprocess.run(['clang','-x','c','-','-o',base/'codex'], input=b'#include <unistd.h>\nint main(void){sleep(30);return 0;}',check=True)
+    shutil.copy2(root/'Source/StayOnHelper.m',base/'fixture.m')
+    source=(base/'fixture.m').read_text().replace('NSHomeDirectory()', '@"'+tmp+'"')
+    (base/'fixture.m').write_text(source)
+    subprocess.run(['clang','-fobjc-arc','-O2',base/'fixture.m','-o',base/'fixture','-framework','IOKit','-framework','CoreGraphics','-framework','Foundation','-lsqlite3'],check=True)
+    data=base/'.codex'; sess=data/'sessions'
+    sess.mkdir(parents=True)
+    f=sess/'rollout-test.jsonl'; f.write_text('')
+    now=int(time.time())
+    db=sqlite3.connect(data/'state_5.sqlite')
+    db.execute('CREATE TABLE threads(id TEXT,rollout_path TEXT,updated_at_ms INTEGER,archived INT)')
+    db.execute('INSERT INTO threads VALUES(?,?,?,0)',('test',str(f),now*1000))
+    hist=sqlite3.connect(data/'thread_history_1.sqlite')
+    hist.execute('CREATE TABLE thread_turns(thread_id TEXT,rollout_ordinal INT,status TEXT,started_at INT,completed_at INT)')
+    hist.execute('INSERT INTO thread_turns VALUES("test",1,"inProgress",?,NULL)',(now+2,))
+    def check(n,msg):
+        db.commit();hist.commit()
+        res=subprocess.check_output([base/'fixture'],text=True).strip()
+        assert f'{n} task(s)' in res,(msg,res)
+        print(msg,'OK')
+    check(0,'closed session')
+    proc=subprocess.Popen([base/'codex','30'],stdin=f.open())
+    try:
+        check(1,'in progress with open session')
+        hist.execute('INSERT INTO thread_turns VALUES("test",2,"completed",?,?)',(now+3,now+4))
+        check(0,'completed with old in-progress record')
+        hist.execute('INSERT INTO thread_turns VALUES("test",3,"inProgress",?,NULL)',(now+5,))
+        check(1,'new turn after completed')
+        db.execute('UPDATE threads SET updated_at_ms=?',((now-3700)*1000,))
+        check(0,'stale turn')
+        db.execute('UPDATE threads SET updated_at_ms=?,archived=1',(now*1000,))
+        check(0,'archived turn')
+        db.execute('UPDATE threads SET archived=0')
+        hist.execute('UPDATE thread_turns SET status="interrupted" where rollout_ordinal=3')
+        check(0,'interrupted turn')
+    finally:
+        proc.terminate()
+        proc.wait()

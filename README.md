@@ -1,0 +1,67 @@
+<img src="Assets/AppIcon.png" width="100" alt="Stay On app icon">
+
+# Stay On
+
+[Download Stay On 1.2.0 for Mac](https://github.com/dsalehipour/stay-on/raw/refs/heads/main/Downloads/Stay-On-1.2.0.zip) · macOS 14 or later · Apple silicon and Intel
+
+A Mac menu bar utility that keeps the computer awake while a local Codex or Claude Code task runs. Start a task and wait for the sparkle inside the laptop before closing the lid. The screen can turn off while the Mac continues working.
+
+**Use a stable, ventilated surface. Pause before putting the Mac in a bag.** [Apple’s ventilation advice](https://support.apple.com/en-us/102336)
+
+## Install or share
+
+1. Unzip the downloaded file. Drag **Stay On.app** to Applications and double-click it. No scripts or build tools are required to run the app.
+2. Move the pointer to the top edge if your menu bar hides automatically. Click the laptop. You can also reopen the app from Applications if the icon is hidden.
+3. To start automatically on another Mac, choose the gear and turn on **Open at login**.
+4. Choose **Settings → Export App as ZIP** for a fresh copy in Finder. Only the app, its helper, the icon and factory defaults travel in the archive. Your personal settings, exports and logs stay on this Mac.
+
+The build targets macOS 14 and newer, with Apple silicon and Intel binaries. Only the Apple silicon Mac on macOS 26.6.2 was tested. The app uses local ad hoc signing and has no Apple notarization. A transferred copy may be blocked by Gatekeeper. Verify the source before opening a transferred app. [Apple’s guidance](https://support.apple.com/en-us/102445)
+
+### Upgrading from Codex Lid Awake
+
+Turn off **Open at login** in the old app, then quit it. Launch Stay On and enable **Open at login** if you used it before. When Stay On has no saved settings it copies the previous preferences, activity log and exports into its own folder. Existing Stay On files are preserved.
+
+## Menu bar status
+
+| Icon | What it means |
+| --- | --- |
+| Sparkle | The helper has accepted a hold for an active task. |
+| Empty screen | Waiting for a task, starting up, or letting macOS handle a powered external display. |
+| Pause bars | The switch is off. Normal lid sleep applies. |
+| Exclamation point | A safeguard is active or the app cannot confirm task or power status. Check the status message before closing the lid. |
+
+Use the Codex and Claude switches to choose which apps can keep the Mac awake. Both start enabled. Each row shows the number of running tasks. **Stay awake during tasks** pauses or resumes both without changing your selections. Stay On releases its hold when the last task finishes or a safeguard takes effect.
+
+The Claude switch covers local Claude Code sessions, including scheduled Code runs in Claude Desktop and compatible native CLI sessions. Idle workers and sessions marked waiting do not keep the Mac awake. A scheduled run must already be working when you close the lid. This app cannot wake a sleeping Mac to start a future task. Browser chats, ordinary cloud chats and Cowork sessions without a local Claude Code status file are outside this detection method.
+
+The gear opens settings. **Activity Log** opens a local event log with UTC timestamps. **Quit** stops monitoring and releases the hold. To stop using the app across logins, turn off **Open at login**, then quit.
+
+Keyboard controls in the panel include Tab, Shift-Tab and arrow keys to move focus, Space or Return to activate, Command-comma for settings, Escape to go back or close, and Command-Q to quit.
+
+## How it works
+
+For Codex, the app checks recent in-progress tasks in the local Codex databases, opened read-only. It checks that a live Codex process has the matching session file open.
+
+For Claude, the app checks the per-process JSON records in `~/.claude/sessions`. Only a busy session with a matching live Claude worker can qualify. A long-running session can stay eligible through recent file modification times in `~/.claude/projects`. The app never opens conversation transcripts to read their contents, sends no network requests and does not install hooks. Its log contains state changes, task counts, battery and thermal information.
+
+The two checks are independent. A task in one app can keep the Mac awake even if the other app is unavailable. The app relies on local session formats and macOS power controls that may change in future releases.
+
+A per-user supervisor applies the Mac-wide IOKit lid setting and a temporary idle-sleep assertion during matching work. It restores the lid setting when work ends, the app quits, or the reader stops responding. On AC power with an external display it leaves closed-display behavior to macOS. The menu shows the supervisor's status. There is no persistent change to the global pmset sleep configuration.
+
+Settings are stored at `~/Library/Application Support/Stay On/settings.plist` and loaded automatically. The same folder holds `activity.log` and any exported ZIP files under `Exports`. The system manages Open at Login separately. Other installations start with their own defaults.
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| Battery reserve | 20% | Release the hold at or below this charge on battery. |
+| Temperature limit | Serious | Release the hold when macOS reports this thermal state or higher. Select Warm for an earlier cutoff. |
+| Task inactivity | 60 min | A task with no updates for this long no longer qualifies, including a long silent command. |
+| Check interval | 2 sec | Time between checks for active tasks. |
+| Helper timeout | 15 sec | Release the hold if checks stop arriving. Must exceed the check interval. |
+
+## Build from source
+
+Clone this repository or unzip the source. Double-click **Package.command**, or run `./Package.command` inside its directory with current Xcode Command Line Tools installed. It generates the icon sizes, builds both architectures and signs, zips, extracts and checks the app. The app and ZIP appear under **Packages**. A subsequent build keeps previous packages. The optional first argument sets the destination.
+
+The build defaults to ad hoc signing. A developer can set `SIGNING_IDENTITY` for their own certificate. The build does not submit anything to Apple. The original generated icon and the exact prompt are in **Assets**.
+
+Run `python3 Tests/test-reader.py` to exercise task recognition with a temporary database. Run `bash Tests/test-policy.sh` to exercise the battery, dock, thermal and task rules. Run `python3 Tests/test-claude.py` to check Claude worker identity, stale and waiting sessions, app switches and mixed workloads. Run `bash Tests/test-storage.sh` to check new installations and upgrades. These tests use temporary files and do not change power settings.
