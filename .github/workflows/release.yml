@@ -1,0 +1,65 @@
+name: Release Stay On
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Source/**'
+      - 'Assets/Info.plist'
+      - 'Assets/Defaults.plist'
+      - 'Assets/AppIcon.png'
+      - 'Package.command'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stay-on-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test task detection, safeguards and storage
+        run: |
+          bash Tests/test-policy.sh
+          python3 Tests/test-reader.py
+          python3 Tests/test-claude.py
+          bash Tests/test-storage.sh
+
+      - name: Build and verify the universal app
+        run: ./Package.command "$RUNNER_TEMP/package"
+
+      - name: Publish the verified ZIP as the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          # A rerun of an old build must not replace a newer download. Allow docs-only pushes.
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+            fetch --depth=1 --no-tags origin main
+          if ! git diff --quiet HEAD FETCH_HEAD -- Source Assets/{Info.plist,Defaults.plist,AppIcon.png} Package.command .github/workflows/release.yml; then
+            echo "The build inputs on main have changed. Skipping this older build."
+            exit 0
+          fi
+
+          version=$(plutil -extract CFBundleShortVersionString raw "$RUNNER_TEMP/package/Stay On.app/Contents/Info.plist")
+          asset="$RUNNER_TEMP/Stay-On.zip"
+          mv "$RUNNER_TEMP/package/Stay On $version.zip" "$asset"
+
+          # Keep old releases intact even when the app version didn't change.
+          tag="v$version"
+          if gh release view "$tag" --json tagName >/dev/null 2>&1; then
+            tag="$tag-r$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+          fi
+          gh release create "$tag" "$asset" --target "$GITHUB_SHA" --latest \
+            --title "Stay On $version" \
+            --notes "Universal Mac app for Apple silicon and Intel. Requires macOS 14 or later. Ad hoc signed, without Apple notarization. Built from $GITHUB_SHA."
