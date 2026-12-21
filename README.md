@@ -2,7 +2,7 @@
 
 # Stay On
 
-[Download Stay On 1.2.1 for Mac](Downloads/Stay-On-1.2.1.zip?raw=true) · macOS 14 or later · Apple silicon and Intel
+[Download the latest Stay On for Mac](https://github.com/dsalehipour/stay-on/releases/latest/download/Stay-On.zip) · macOS 14 or later · Apple silicon and Intel
 
 Stay On keeps your Mac awake while **Codex**, **Claude Code**, or both run local tasks. Wait for the laptop icon in the menu bar to sparkle before closing the lid.
 
@@ -80,6 +80,12 @@ The build defaults to ad hoc signing. A developer can set `SIGNING_IDENTITY` for
 Run `python3 Tests/test-reader.py` to exercise task recognition with a temporary database. Run `bash Tests/test-policy.sh` to exercise the battery, dock, thermal and task rules. Run `python3 Tests/test-claude.py` to check Claude worker identity, stale and waiting sessions, app switches and mixed workloads. Run `bash Tests/test-storage.sh` to check new installations and upgrades. These tests use temporary files and do not change power settings.
 
 Run `bash Tests/test-popover.sh` from a logged-in Mac desktop with Swift 6. It opens a real AppKit popover in two places and checks its position as the content changes height. To check the original issue in Stay On, use an automatically hidden menu bar, click the laptop, and move down to the gear promptly. Once the bar retracts, open Settings, expand Advanced, and go back. The top edge should stay in place. Repeat using ⌘, and Escape.
+
+## Automatic releases
+
+When app code, bundled assets, packaging or the release workflow changes on `main`, [GitHub Actions](https://github.com/dsalehipour/stay-on/actions/workflows/release.yml) runs the tests and builds a universal Mac app. It publishes the verified app as `Stay-On.zip` in [GitHub Releases](https://github.com/dsalehipour/stay-on/releases). The download above follows the latest successful release. README and screenshot edits alone leave it unchanged.
+
+Set the version and build number in `Assets/Info.plist` when shipping a new version. Updates with the same version get a distinct release tag. No manual ZIP upload or README edit is needed.
 
 ## Changes in 1.2.1
 
