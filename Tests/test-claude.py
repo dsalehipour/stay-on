@@ -8,6 +8,10 @@ with tempfile.TemporaryDirectory(dir=root) as tmp:
     defaults = plistlib.loads((root / "Assets/Defaults.plist").read_bytes())
     config.write_bytes(plistlib.dumps(defaults))
     source = (root / "Source/StayOnHelper.m").read_text().replace("NSHomeDirectory()", '@"'+tmp+'"')
+    # Use a predictable power source in the disposable helper, including on batteryless runners.
+    assert source.count("Power p=power();") == 1
+    source = source.replace("Power p=power();",
+                            'Power p={atoi(getenv("TEST_BATTERY")),NO,NSProcessInfoThermalStateNominal};')
     (base / "fixture.m").write_text(source)
     subprocess.run(["clang","-fobjc-arc","-O2",base/"fixture.m","-o",base/"fixture","-framework","IOKit","-framework","CoreGraphics","-framework","Foundation","-lsqlite3"],check=True)
     subprocess.run(["clang","-x","c","-","-o",base/"claude"],input=b'#include <unistd.h>\nint main(void){sleep(60);return 0;}',check=True)
@@ -29,16 +33,20 @@ with tempfile.TemporaryDirectory(dir=root) as tmp:
         record = dict(pid=worker.pid,sessionId=session,updatedAt=now*1000,startedAt=(now+1)*1000,status="busy",entrypoint="claude-desktop")
         def write(**change):
             meta.write_text(json.dumps(dict(record,**change)))
-        def expect(codex_count,claude_count,label):
-            p=subprocess.run([base/"fixture"],capture_output=True,text=True)
+        def expect(codex_count,claude_count,label,battery=80):
+            p=subprocess.run([base/"fixture"],capture_output=True,text=True,
+                             env=dict(os.environ,TEST_BATTERY=str(battery)))
             assert f'Codex {codex_count} | Claude {claude_count} |' in p.stdout,(p.stdout,p.stderr)
-            if codex_count>0 or claude_count>0:
+            if battery < 0:
+                assert p.stdout.startswith('battery unavailable'),p.stdout
+            elif codex_count>0 or claude_count>0:
                 assert p.returncode==0 and p.stdout.startswith('requesting lid override'),p.stdout
             else:
                 assert not p.stdout.startswith('requesting lid override'),p.stdout
             print(label,"OK")
         write()
         expect(-1,1,"Claude without Codex installed")
+        expect(-1,1,"Claude cannot override a missing battery",battery=-1)
         db=sqlite3.connect(codex/"state_5.sqlite")
         db.execute('CREATE TABLE threads(id TEXT,rollout_path TEXT,updated_at_ms INTEGER,archived INT)')
         db.execute('INSERT INTO threads VALUES(?,?,?,0)',('test',str(rollout),now*1000))

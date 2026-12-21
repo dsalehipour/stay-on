@@ -28,12 +28,15 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Test task detection, safeguards and storage
+      - name: Test safeguards and storage
         run: |
           bash Tests/test-policy.sh
+          bash Tests/test-storage.sh
+
+      - name: Test Codex and Claude task detection
+        run: |
           python3 Tests/test-reader.py
           python3 Tests/test-claude.py
-          bash Tests/test-storage.sh
 
       - name: Build and verify the universal app
         run: ./Package.command "$RUNNER_TEMP/package"
@@ -46,7 +49,8 @@ jobs:
           # A rerun of an old build must not replace a newer download. Allow docs-only pushes.
           git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
             fetch --depth=1 --no-tags origin main
-          if ! git diff --quiet HEAD FETCH_HEAD -- Source Assets/{Info.plist,Defaults.plist,AppIcon.png} Package.command .github/workflows/release.yml; then
+          changed=$(git diff --name-only HEAD FETCH_HEAD -- Source Assets/{Info.plist,Defaults.plist,AppIcon.png} Package.command .github/workflows/release.yml)
+          if [[ -n "$changed" ]]; then
             echo "The build inputs on main have changed. Skipping this older build."
             exit 0
           fi
