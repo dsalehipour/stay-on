@@ -1,12 +1,25 @@
-<img src="Assets/AppIcon.png" width="100" alt="Stay On app icon">
+<img align="right" src="Assets/AppIcon.png" width="88" alt="Stay On app icon">
 
 # Stay On
 
 [Download Stay On 1.2.0 for Mac](https://github.com/dsalehipour/stay-on/raw/refs/heads/main/Downloads/Stay-On-1.2.0.zip) · macOS 14 or later · Apple silicon and Intel
 
-A Mac menu bar utility that keeps the computer awake while a local Codex or Claude Code task runs. Start a task and wait for the sparkle inside the laptop before closing the lid. The screen can turn off while the Mac continues working.
+Stay On keeps your Mac awake while **Codex**, **Claude Code**, or both run local tasks. Wait for the laptop icon in the menu bar to sparkle before closing the lid.
 
-**Use a stable, ventilated surface. Pause before putting the Mac in a bag.** [Apple’s ventilation advice](https://support.apple.com/en-us/102336)
+![Codex Desktop running tests with Stay On showing one active Codex task and one active Claude task](Assets/Screenshots/01-Codex-and-Claude.webp)
+
+<p align="center">
+  <a href="Assets/Screenshots/02-Closed-lid.webp"><img width="32%" src="Assets/Screenshots/02-Closed-lid.webp" alt="Stay On reporting an active task with the lid closed on battery"></a>
+  <a href="Assets/Screenshots/03-Packing-up.webp"><img width="32%" src="Assets/Screenshots/03-Packing-up.webp" alt="Travel illustration showing a closed laptop and the per-app task counts"></a>
+  <a href="Assets/Screenshots/04-On-the-move.webp"><img width="32%" src="Assets/Screenshots/04-On-the-move.webp" alt="Illustrated X-ray view of the laptop inside a commuter’s backpack"></a>
+</p>
+
+The backpack scenes illustrate a running task. **Keep an awake Mac on a stable, ventilated surface. Pause Stay On and let your Mac sleep before packing it.** [Apple’s ventilation advice](https://support.apple.com/en-us/102336)
+
+<p align="center">
+  <a href="Assets/Screenshots/05-Menu-bar.webp"><img width="49%" src="Assets/Screenshots/05-Menu-bar.webp" alt="Menu bar controls with separate Codex and Claude switches, task counts, and power status"></a>
+  <a href="Assets/Screenshots/06-Settings.webp"><img width="49%" src="Assets/Screenshots/06-Settings.webp" alt="Stay On settings for battery reserve, temperature limits, task inactivity, and login"></a>
+</p>
 
 ## Install or share
 
