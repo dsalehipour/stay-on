@@ -126,3 +126,7 @@ Check for new GitHub releases automatically, review an update in the menu bar an
 ## Changes in 1.2.1
 
 The panel remembers the laptop icon’s location each time it opens. Settings, Advanced and status updates stay below that location even if the menu bar hides.
+
+## License
+
+Stay On is available under the [MIT License](LICENSE).
