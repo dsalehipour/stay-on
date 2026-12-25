@@ -51,7 +51,7 @@ extension Engine {
         Task {
             do {
                 let result = try await Task.detached(priority: .utility) {
-                    try GitHubUpdates.latest(installed: installed)
+                    try await GitHubUpdates.latest(installed: installed)
                 }.value
                 updates = result.map(UpdateState.available) ?? .current
             } catch {
@@ -74,7 +74,7 @@ extension Engine {
         Task {
             do {
                 let staged = try await Task.detached(priority: .userInitiated) {
-                    try GitHubUpdates.stage(release, installed: installed, publicKey: key, app: current, backups: backups)
+                    try await GitHubUpdates.stage(release, installed: installed, publicKey: key, app: current, backups: backups)
                 }.value
                 guard !reading.closed else {
                     staged.discard()

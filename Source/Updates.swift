@@ -2,12 +2,11 @@ import Foundation
 import CryptoKit
 
 enum UpdateProblem: Error, LocalizedError {
-    case cli, github, invalid, unsigned, location, installation, changed
+    case github, invalid, unsigned, location, installation, changed
 
     var errorDescription: String? {
         switch self {
-        case .cli: return "Install GitHub CLI and sign in with gh auth login to access this private repository."
-        case .github: return "Couldn’t reach the private release. Check your connection and GitHub CLI sign-in."
+        case .github: return "Couldn’t get the latest release from GitHub. Check your connection or try again later."
         case .invalid: return "GitHub returned an unexpected Stay On release. Try checking again."
         case .unsigned: return "The update couldn’t be verified. Your installed app is unchanged."
         case .location: return "Stay On needs a writable location. Move it to Applications and reopen it."
@@ -95,15 +94,32 @@ enum GitHubUpdates {
         hours > 0 && now.timeIntervalSince(last) >= Double(hours) * 3600
     }
 
-    // Only gh reads the existing GitHub credentials. No login tokens in URLs, logs or settings.
+    // Public releases need no account. Nothing is cached, and no cookies or credentials are stored or sent.
+    static let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForResource = 300
+        return URLSession(configuration: config)
+    }()
+
+    static func fetch(_ address: String, session: URLSession = session) async throws -> Data {
+        guard let url = URL(string: address) else { throw UpdateProblem.invalid }
+        var request = URLRequest(url: url)
+        request.setValue("Stay-On", forHTTPHeaderField: "User-Agent")
+        guard let (data, response) = try? await session.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateProblem.github }
+        return data
+    }
+
     static func run(_ path: String, _ args: [String], failure: UpdateProblem) throws -> Data {
         let child = Process(), output = Pipe()
         child.executableURL = URL(fileURLWithPath: path)
         child.arguments = args
         child.currentDirectoryURL = URL(fileURLWithPath: "/")
-        child.environment = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
-                             "GH_HOST": "github.com", "GH_PROMPT_DISABLED": "1",
-                             "GH_NO_UPDATE_NOTIFIER": "1", "GH_NO_EXTENSION_UPDATE_NOTIFIER": "1"]
+        child.environment = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
         child.standardInput = FileHandle.nullDevice
         child.standardOutput = output
         child.standardError = FileHandle.nullDevice
@@ -114,34 +130,35 @@ enum GitHubUpdates {
         return data
     }
 
-    static func gh(_ args: [String]) throws -> Data {
-        guard let cli = ["/opt/homebrew/bin/gh","/usr/local/bin/gh","/opt/local/bin/gh"]
-            .first(where: { FileManager.default.isExecutableFile(atPath: $0) })
-        else { throw UpdateProblem.cli }
-        return try run(cli, args, failure: .github)
-    }
-
-    static func latest(installed: String) throws -> AppRelease? {
-        let json = try gh(["api", "--hostname", "github.com", "repos/\(repository)/releases/latest"])
+    static func latest(installed: String, session: URLSession = session) async throws -> AppRelease? {
+        let json = try await fetch("https://api.github.com/repos/\(repository)/releases/latest", session: session)
         guard let release = try? JSONDecoder().decode(AppRelease.self, from: json)
         else { throw UpdateProblem.invalid }
         return try release.newer(than: installed)
     }
 
+    // Returns the ZIP only after its digest and signature match.
+    static func download(_ release: AppRelease, publicKey: String, session: URLSession = session) async throws -> Data {
+        guard ReleaseTag(release.tag_name) != nil else { throw UpdateProblem.invalid }
+        let zip = "https://github.com/\(repository)/releases/download/\(release.tag_name)/Stay-On.zip"
+        let archive = try await fetch(zip, session: session)
+        let signature = try await fetch(zip + ".sig", session: session)
+        try release.verify(archive: archive, signature: signature, publicKey: publicKey)
+        return archive
+    }
+
     static func stage(_ release: AppRelease, installed: String, publicKey: String,
-                      app: URL, backups: URL) throws -> StagedUpdate {
+                      app: URL, backups: URL) async throws -> StagedUpdate {
         let fm = FileManager.default
         guard app.lastPathComponent == "Stay On.app", app.resolvingSymlinksInPath() == app.standardizedFileURL,
               fm.isWritableFile(atPath: app.deletingLastPathComponent().path),
               fm.isWritableFile(atPath: app.path) else { throw UpdateProblem.location }
-        guard try latest(installed: installed) == release else { throw UpdateProblem.changed }
+        guard try await latest(installed: installed) == release else { throw UpdateProblem.changed }
+        let archive = try await download(release, publicKey: publicKey)
         let work = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: app, create: true)
         do {
-            _ = try gh(["release", "download", release.tag_name, "--repo", "github.com/" + repository,
-                        "--pattern", "Stay-On.zip", "--pattern", "Stay-On.zip.sig", "--dir", work.path])
             let zip = work.appendingPathComponent("Stay-On.zip")
-            try release.verify(archive: Data(contentsOf: zip),
-                               signature: Data(contentsOf: zip.appendingPathExtension("sig")), publicKey: publicKey)
+            try archive.write(to: zip)
             _ = try run("/usr/bin/ditto", ["-x","-k",zip.path,work.path], failure: .unsigned)
             let next = work.appendingPathComponent("Stay On.app", isDirectory: true)
             _ = try run("/usr/bin/codesign", ["--verify","--deep","--strict",next.path], failure: .unsigned)

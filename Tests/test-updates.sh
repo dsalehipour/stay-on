@@ -60,6 +60,73 @@ for field in info.keys {
 }
 print("Archive, signature, key, bundle identity and version checks passed")
 
+// Canned responses only. No live requests.
+final class Stub: URLProtocol {
+    static var replies: [String: (Int, Data)] = [:]
+    static var requests: [URLRequest] = []
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        Self.requests.append(request)
+        guard let (status, body) = Self.replies[request.url!.absoluteString] else {
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)); return
+        }
+        let reply = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: reply, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+final class Box<T> { var result: Result<T, Error>? }
+func wait<T>(_ operation: @escaping () async throws -> T) throws -> T {
+    let box = Box<T>(), done = DispatchSemaphore(value: 0)
+    Task.detached {
+        do { box.result = .success(try await operation()) } catch { box.result = .failure(error) }
+        done.signal()
+    }
+    done.wait()
+    return try box.result!.get()
+}
+func fails<T>(_ expected: UpdateProblem, _ operation: @escaping () async throws -> T) {
+    do { _ = try wait(operation); fatalError("Unexpectedly succeeded") }
+    catch { precondition(error as? UpdateProblem == expected, "\(error)") }
+}
+let config = GitHubUpdates.session.configuration
+precondition(config.httpCookieStorage == nil && config.urlCredentialStorage == nil)
+config.protocolClasses = [Stub.self]
+let network = URLSession(configuration: config)
+let api = "https://api.github.com/repos/dsalehipour/stay-on/releases/latest"
+let base = "https://github.com/dsalehipour/stay-on/releases/download/v1.10.0/Stay-On.zip"
+let json = Data("""
+{"tag_name":"v1.10.0","draft":false,"prerelease":false,"name":"ignored","assets":[
+{"name":"Stay-On.zip","digest":"\(digest)","state":"uploaded","size":15},
+{"name":"Stay-On.zip.sig","digest":null,"state":"uploaded","size":64}]}
+""".utf8)
+Stub.replies = [api: (200,json), base: (200,bytes), base + ".sig": (200,signature)]
+let found = try wait { try await GitHubUpdates.latest(installed: "v1.9.0", session: network) }
+let none = try wait { try await GitHubUpdates.latest(installed: "v1.10.0", session: network) }
+let saved = try wait { try await GitHubUpdates.download(release, publicKey: trust, session: network) }
+precondition(found == release && none == nil && saved == bytes)
+precondition(Stub.requests.compactMap { $0.url?.absoluteString } == [api,api,base,base + ".sig"])
+for request in Stub.requests {
+    precondition(request.value(forHTTPHeaderField: "Authorization") == nil)
+    precondition(request.value(forHTTPHeaderField: "Cookie") == nil)
+}
+Stub.replies[base] = (200,bytes + Data([1]))
+fails(.unsigned) { try await GitHubUpdates.download(release, publicKey: trust, session: network) }
+Stub.replies[base] = (404,Data())
+fails(.github) { try await GitHubUpdates.download(release, publicKey: trust, session: network) }
+for status in [403,404,429,500] {
+    Stub.replies[api] = (status,json)
+    fails(.github) { try await GitHubUpdates.latest(installed: "v1.9.0", session: network) }
+}
+Stub.replies[api] = (200,Data("<html>".utf8))
+fails(.invalid) { try await GitHubUpdates.latest(installed: "v1.9.0", session: network) }
+Stub.replies[api] = nil
+fails(.github) { try await GitHubUpdates.latest(installed: "v1.9.0", session: network) }
+print("Signed-out release checks, downloads and network errors passed")
+
 let folder = URL(fileURLWithPath:CommandLine.arguments[1])
 let current = folder.appendingPathComponent("Stay On.app")
 let candidate = folder.appendingPathComponent("candidate.app")
